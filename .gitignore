@@ -1,0 +1,12 @@
+__pycache__/
+*.pyc
+
+data/
+outputs/
+
+*.parquet
+*.joblib
+*.pkl
+
+.env
+.vscode/

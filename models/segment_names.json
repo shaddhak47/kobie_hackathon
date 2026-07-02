@@ -1,0 +1,51 @@
+{
+  "0": {
+    "id": "S00",
+    "name": "Redemption-Driven Mid Spenders",
+    "description": "Mid-spend members who actively redeem rewards and engage with the loyalty programme financially. Consistent buyers who respond well to points-based offers but show limited digital engagement beyond redemptions.",
+    "size": 50087,
+    "pct": 10.2
+  },
+  "1": {
+    "id": "S01", 
+    "name": "High-Value Brand Advocates",
+    "description": "Your highest-spending members with the strongest brand advocacy signals — referrals, social shares, and high advocacy scores. Fastest-growing spend trajectory. Treat these as VIP members.",
+    "size": 74371,
+    "pct": 15.2
+  },
+  "2": {
+    "id": "S02",
+    "name": "High-Support Friction Members", 
+    "description": "Members experiencing service friction with elevated support contacts. Moderate spenders who are at risk of disengagement if issues remain unresolved. Priority for service recovery campaigns.",
+    "size": 26810,
+    "pct": 5.5
+  },
+  "3": {
+    "id": "S03",
+    "name": "Lapsing Disengaged Members",
+    "description": "Members showing strong churn signals — nearly two months since last transaction, highest lapse scores, and declining spend trajectory. Urgent win-back intervention required before permanent churn.",
+    "size": 40241,
+    "pct": 8.2
+  },
+  "4": {
+    "id": "S04",
+    "name": "Silent Ghost Members",
+    "description": "Members who transact occasionally but are completely unresponsive to all digital channels — lowest app opens and email open rates across all segments. Require non-digital re-engagement strategies.",
+    "size": 91721,
+    "pct": 18.7
+  },
+  "5": {
+    "id": "S05",
+    "name": "Stable Everyday Shoppers",
+    "description": "The core loyal base — regular purchasers with healthy engagement, lowest push dismissal rates, and highest email receptivity. Most receptive to communications. Primary target for loyalty programme deepening.",
+    "size": 131486,
+    "pct": 26.8
+  },
+  "6": {
+    "id": "S06",
+    "name": "Comm-Averse Regular Buyers",
+    "description": "Consistent buyers who actively dismiss push notifications at the highest rate across all segments. Purchase on their own terms without programme prompting. Require minimal-interruption engagement strategy.",
+    "size": 75628,
+    "pct": 15.4
+  }
+}
