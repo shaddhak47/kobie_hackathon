@@ -27,6 +27,8 @@ Features were built to capture loyalty behavior beyond static RFM:
 - Temporal risk: days since last transaction, days since last event, lapse score.
 - Member profile context: cardholder, PLCC, opt-ins, enrollment age, region, acquisition channel, tier.
 
+Campaign and seasonal effects are handled behaviorally rather than as external labels. We do not use outside holiday calendars or campaign metadata as external data. Instead, campaign and season changes enter the model through observable member responses: email opens/clicks, push opens/dismissals, reward browsing, redemption spikes, spend velocity, and recent segment movement. This keeps the pipeline compliant with the no-external-data rule while still allowing December/holiday or promotion-period behavior to affect assignments and transitions.
+
 The feature audit mapped most engineered features back to raw sources. Out of 63 reviewed engineered features, 56 were directly or ratio-supported by raw fields, 6 were derived temporal features, and 1 required review (`lapse_score`). Spot checks showed strong alignment for event count and days-since features. `spend_l30` and `points_earned_l90` had lower exact match rates, likely because of return handling and definition differences, so they are documented as formula-sensitive rather than hidden assumptions.
 
 ## 4. Clustering Methodology
@@ -126,6 +128,7 @@ Relevant references:
 - Some raw-to-feature formulas, especially spend and points with returns/clawbacks, can differ from teammate feature definitions. We documented these in the data-quality audit.
 - Soft KMeans confidence can be low for boundary members. This is treated as uncertainty, not an error.
 - Raw mode reconstructs features from available raw files and recent history. It is designed for submission compliance and temporal correctness.
+- Seasonal and campaign effects are inferred from observed behavior, not named campaign calendars. A sudden campaign response will be reflected through engagement, redemption, spend, and recent transition features, but the model will not know the campaign's business name.
 - SHAP was considered but not required in pipeline runtime because dependency and runtime risk outweighed incremental interpretability benefit. Permutation importance and business artifacts are used instead.
 
 ## 11. Final Decision

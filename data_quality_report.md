@@ -50,6 +50,16 @@ Decision:
 - Support status features are computed only for support events.
 - Session duration is averaged where present and filled with zero when no session behavior exists.
 
+## Campaign and Seasonal Effects
+
+The raw engagement file includes campaign response fields, but campaign fields are sparse and not all event types are campaign-driven. The final pipeline does not use external calendars, holiday flags, or named campaign metadata. This is intentional because the rules prohibit external data and because hidden test campaigns may not have the same identifiers.
+
+Decision:
+
+- Capture campaign and seasonal effects through observed member behavior: clicks, opens, push dismissals, reward browsing, redemptions, spend velocity, and recent segment movement.
+- Avoid hardcoding a December/holiday adjustment that may not generalize to a different `observation_date`.
+- Explain this as behavior-first seasonality: the model responds to what members actually did, rather than assuming a calendar effect.
+
 ## Feature Source Coverage
 
 The raw audit reviewed 63 engineered features:

@@ -79,6 +79,14 @@ VARIANTS = [
 BLEND_ALPHAS = [1.0, 0.9, 0.8, 0.7, 0.6]
 
 
+def get_variant(name: str) -> dict[str, Any]:
+    for variant in VARIANTS:
+        if variant["name"] == name:
+            return dict(variant)
+    valid = ", ".join(variant["name"] for variant in VARIANTS)
+    raise ValueError(f"Unknown variant {name!r}. Valid variants: {valid}")
+
+
 def save_json(data: Any, path: Path) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     with path.open("w", encoding="utf-8") as f:
@@ -105,24 +113,37 @@ def load_feature_matrix(path: str | Path) -> pd.DataFrame:
     return df.sort_values([MEMBER_ID_COL, OBSERVATION_DATE_COL]).reset_index(drop=True)
 
 
-def attach_transition_context(df: pd.DataFrame, artifacts: dict[str, Any]) -> pd.DataFrame:
-    X = prepare_behavioral_matrix(df, artifacts["behavioral_cols"], artifacts["skewed_cols"])
-    X_scaled = artifacts["scaler"].transform(X)
-    X_pca = artifacts["pca"].transform(X_scaled)
+def attach_transition_context(
+    df: pd.DataFrame,
+    artifacts: dict[str, Any],
+    chunk_size: int = 250_000,
+) -> pd.DataFrame:
     kmeans = artifacts["kmeans"]
-    labels = kmeans.predict(X_pca).astype(int)
-    distances = kmeans.transform(X_pca)
-    inv_dist = 1.0 / (distances + 1e-9)
-    soft_probs = inv_dist / inv_dist.sum(axis=1, keepdims=True)
-    confidence = soft_probs[np.arange(len(labels)), labels]
+    chunks = []
+    total = len(df)
+    for start in range(0, total, chunk_size):
+        end = min(start + chunk_size, total)
+        df_chunk = df.iloc[start:end].copy()
+        X = prepare_behavioral_matrix(df_chunk, artifacts["behavioral_cols"], artifacts["skewed_cols"])
+        X_scaled = artifacts["scaler"].transform(X)
+        X_pca = artifacts["pca"].transform(X_scaled)
+        labels = kmeans.predict(X_pca).astype(int)
+        distances = kmeans.transform(X_pca)
+        inv_dist = 1.0 / (distances + 1e-9)
+        soft_probs = inv_dist / inv_dist.sum(axis=1, keepdims=True)
+        confidence = soft_probs[np.arange(len(labels)), labels]
 
-    out = df[[MEMBER_ID_COL, OBSERVATION_DATE_COL]].copy()
-    if TARGET_COL in df.columns:
-        out[TARGET_COL] = df[TARGET_COL].values
-    out["segment_label"] = labels
-    out["segment_confidence"] = confidence
-    for label in range(kmeans.n_clusters):
-        out[f"segment_prob_{segment_id(label)}"] = soft_probs[:, label]
+        out_chunk = df_chunk[[MEMBER_ID_COL, OBSERVATION_DATE_COL]].copy()
+        if TARGET_COL in df_chunk.columns:
+            out_chunk[TARGET_COL] = df_chunk[TARGET_COL].values
+        out_chunk["segment_label"] = labels
+        out_chunk["segment_confidence"] = confidence
+        for label in range(kmeans.n_clusters):
+            out_chunk[f"segment_prob_{segment_id(label)}"] = soft_probs[:, label]
+        chunks.append(out_chunk)
+        print(f"  scored segment context rows {end:,}/{total:,}", flush=True)
+
+    out = pd.concat(chunks, ignore_index=True)
 
     out = out.sort_values([MEMBER_ID_COL, OBSERVATION_DATE_COL]).reset_index(drop=True)
     out["previous_segment_label"] = out.groupby(MEMBER_ID_COL)["segment_label"].shift(1)
@@ -147,6 +168,35 @@ def attach_transition_context(df: pd.DataFrame, artifacts: dict[str, Any]) -> pd
     )
     out = out.drop(columns=["_run_id"])
     return out
+
+
+def load_or_build_segment_context(
+    df: pd.DataFrame,
+    artifacts: dict[str, Any],
+    output_dir: Path,
+    reuse_context: bool,
+    chunk_size: int,
+) -> tuple[pd.DataFrame, pd.DataFrame]:
+    context_path = output_dir / "segment_transition_context.parquet"
+    pairs_path = output_dir / "segment_transition_pairs.parquet"
+    if reuse_context and context_path.exists() and pairs_path.exists():
+        print(f"Reusing checkpointed context: {context_path}", flush=True)
+        segmented = pd.read_parquet(context_path)
+        segmented[OBSERVATION_DATE_COL] = pd.to_datetime(segmented[OBSERVATION_DATE_COL])
+        print(f"Reusing checkpointed pairs: {pairs_path}", flush=True)
+        pairs = pd.read_parquet(pairs_path)
+        pairs[OBSERVATION_DATE_COL] = pd.to_datetime(pairs[OBSERVATION_DATE_COL])
+        pairs["next_date"] = pd.to_datetime(pairs["next_date"])
+        return segmented, pairs
+
+    print("Scoring historical segment context...", flush=True)
+    segmented = attach_transition_context(df, artifacts, chunk_size=chunk_size)
+    segmented.to_parquet(context_path, index=False)
+    print(f"Saved context checkpoint: {context_path}", flush=True)
+    pairs = build_segment_pairs(segmented)
+    pairs.to_parquet(pairs_path, index=False)
+    print(f"Saved pairs checkpoint: {pairs_path}", flush=True)
+    return segmented, pairs
 
 
 def build_segment_pairs(segmented: pd.DataFrame) -> pd.DataFrame:
@@ -224,7 +274,7 @@ def make_training_frame(
             context_cols.append(optional)
     context_cols = list(dict.fromkeys(context_cols))
     rows = pairs[context_cols].merge(df, on=[MEMBER_ID_COL, OBSERVATION_DATE_COL], how="left")
-    if TARGET_COL in rows.columns and f"{TARGET_COL}_x" in rows.columns:
+    if f"{TARGET_COL}_x" in rows.columns:
         rows[TARGET_COL] = rows[f"{TARGET_COL}_x"].combine_first(rows.get(f"{TARGET_COL}_y"))
         rows = rows.drop(columns=[c for c in [f"{TARGET_COL}_x", f"{TARGET_COL}_y"] if c in rows.columns])
 
@@ -471,12 +521,60 @@ def run_training(args: argparse.Namespace) -> dict[str, Path]:
     df = load_feature_matrix(args.feature_matrix)
     print(f"Loaded rows={len(df):,}, members={df[MEMBER_ID_COL].nunique():,}", flush=True)
     artifacts = load_clustering_artifacts(model_dir)
-    print("Scoring historical segment context...", flush=True)
-    segmented = attach_transition_context(df, artifacts)
-    pairs = build_segment_pairs(segmented)
+    segmented, pairs = load_or_build_segment_context(
+        df,
+        artifacts,
+        output_dir,
+        args.reuse_context,
+        args.context_chunk_size,
+    )
     if pairs.empty:
         raise ValueError("No adjacent monthly segment pairs found.")
     print(f"Adjacent monthly pairs={len(pairs):,}", flush=True)
+
+    if args.skip_validation_grid:
+        final_variant = get_variant(args.final_variant)
+        final_variant["blend_alpha_supervised"] = float(args.blend_alpha_supervised)
+        print(
+            "Skipping validation grid; training one final variant: "
+            f"{final_variant['name']}",
+            flush=True,
+        )
+        print(
+            "Final training rows: "
+            + ("all adjacent pairs" if args.max_final_train_rows == 0 else f"{args.max_final_train_rows:,}"),
+            flush=True,
+        )
+        metadata = train_final_artifact(
+            df,
+            pairs,
+            artifacts,
+            final_variant,
+            model_dir,
+            args.max_final_train_rows,
+            args.random_seed,
+        )
+        metadata["holdout_validation_best"] = {
+            "model": final_variant["name"],
+            "note": (
+                "Validation grid skipped for final artifact build. "
+                "Use stored last-month validation results for model-selection evidence."
+            ),
+        }
+        metadata["top_permutation_features"] = []
+        save_json(metadata, output_dir / "segment_transition_training_summary.json")
+        save_json(metadata, model_dir / METADATA_FILE)
+
+        paths = {
+            "model": model_dir / MODEL_FILE,
+            "features": model_dir / FEATURES_FILE,
+            "metadata": model_dir / METADATA_FILE,
+            "training_summary": output_dir / "segment_transition_training_summary.json",
+        }
+        print("Segment transition final artifact training complete.")
+        for name, path in paths.items():
+            print(f"  {name}: {path}")
+        return paths
 
     validation_metrics, best_variant, best_features, best_model = validate_grid(
         df,
@@ -540,6 +638,34 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--max_importance_rows", type=int, default=30000)
     parser.add_argument("--importance_repeats", type=int, default=4)
     parser.add_argument("--fast_mode", action="store_true", help="Run a capped smoke test before expensive full training.")
+    parser.add_argument(
+        "--reuse_context",
+        action="store_true",
+        help="Reuse checkpointed segment context and adjacent pairs from output_dir if available.",
+    )
+    parser.add_argument(
+        "--context_chunk_size",
+        type=int,
+        default=250000,
+        help="Rows per chunk when scoring historical segment context.",
+    )
+    parser.add_argument(
+        "--skip_validation_grid",
+        action="store_true",
+        help="Train one final variant directly and save artifacts without running the full ablation grid.",
+    )
+    parser.add_argument(
+        "--final_variant",
+        default="baseline_supervised",
+        choices=[variant["name"] for variant in VARIANTS],
+        help="Variant to train when --skip_validation_grid is set.",
+    )
+    parser.add_argument(
+        "--blend_alpha_supervised",
+        type=float,
+        default=1.0,
+        help="Stored metadata blend alpha for final supervised model.",
+    )
     parser.add_argument("--random_seed", type=int, default=RANDOM_SEED)
     return parser.parse_args()
 

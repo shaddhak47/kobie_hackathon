@@ -1,0 +1,39 @@
+{
+  "model_type": "HistGradientBoostingClassifier",
+  "target": "next anchored segment label",
+  "train_rows": 4208448,
+  "feature_count": 65,
+  "classes": [
+    0,
+    1,
+    2,
+    3,
+    4,
+    5,
+    6
+  ],
+  "class_segment_ids": [
+    "S00",
+    "S01",
+    "S02",
+    "S03",
+    "S04",
+    "S05",
+    "S06"
+  ],
+  "variant": {
+    "name": "baseline_supervised",
+    "segment_confidence": false,
+    "soft_membership": false,
+    "temporal_context": false,
+    "recent_weight": 0.0,
+    "blend_alpha_supervised": 1.0
+  },
+  "blend_alpha_supervised": 1.0,
+  "random_seed": 42,
+  "holdout_validation_best": {
+    "model": "baseline_supervised",
+    "note": "Validation grid skipped for final artifact build. Use stored last-month validation results for model-selection evidence."
+  },
+  "top_permutation_features": []
+}
